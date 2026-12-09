@@ -65,7 +65,20 @@
         $finfo = new finfo(FILEINFO_MIME);
         return $finfo->file($filename);
     }
-    header("Content-Type: " . getContentType($target_real));
+    $content_type = getContentType($target_real);
+
+    // Types a browser would render as a page (and run scripts in) on this domain are downloaded instead of shown.
+    // Files come from organisers (uploads in the Manager, SFTP), so their content can't be trusted.
+    $mime = strtolower(trim(explode(";", $content_type)[0]));
+    $active_types = ["text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml",
+        "text/javascript", "application/javascript", "application/x-httpd-php", "text/x-php"];
+    if (in_array($mime, $active_types, true)) {
+        $content_type = "application/octet-stream";
+        $safe_filename = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename);
+        header('Content-Disposition: attachment; filename="' . $safe_filename . '"');
+    }
+    header("Content-Type: " . $content_type);
+    header("X-Content-Type-Options: nosniff");
 
     //header("Content-Type: application/octet-stream");
     header("Content-Transfer-Encoding: Binary");
