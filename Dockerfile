@@ -18,3 +18,6 @@ COPY src/images/favicon /var/www/html/
 COPY apache2.conf /etc/apache2/apache2.conf
 
 RUN a2enmod rewrite
+
+COPY docker/start.sh /usr/local/bin/sr-start
+CMD ["sr-start"]
