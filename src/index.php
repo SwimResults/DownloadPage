@@ -61,6 +61,7 @@
     header("Content-Transfer-Encoding: Binary");
     header("Content-Length:".filesize($target_real));
     //header("Content-Disposition: attachment; filename=".$filename); forces browser to download
+    apache_setenv('no-gzip', '1'); // compressing would drop Content-Length, and the browser would wait for the counter
     ignore_user_abort(true); // count downloads that are cancelled too
     readfile($target_real);
     while (ob_get_level() > 0) ob_end_flush();
