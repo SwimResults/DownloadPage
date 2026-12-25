@@ -35,29 +35,6 @@
     $filename = basename($target_real);
 
 
-    // inform meeting service to update download counter
-
-    $API_URL = getenv("SR_MEETING_URL");
-    $API_KEY = getenv("SR_SERVICE_KEY");
-    if ($API_URL) {
-        $ch = curl_init();
-
-        curl_setopt($ch, CURLOPT_URL, $API_URL."/file/increment");
-        curl_setopt($ch, CURLOPT_POST, 1);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $relative_path);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 3); //timeout in seconds
-
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'User-Agent: SwimResults',
-            'Content-Type: text/plain',
-            'X-Swimresults-Service: '.$API_KEY
-        ]);
-
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-
-        $content = curl_exec($ch);
-    }
-
     header($_SERVER["SERVER_PROTOCOL"] . " 200 OK");
     header("Cache-Control: public"); // needed for internet explorer
 
@@ -84,5 +61,33 @@
     header("Content-Transfer-Encoding: Binary");
     header("Content-Length:".filesize($target_real));
     //header("Content-Disposition: attachment; filename=".$filename); forces browser to download
+    apache_setenv('no-gzip', '1'); // compressing would drop Content-Length, and the browser would wait for the counter
+    ignore_user_abort(true); // count downloads that are cancelled too
     readfile($target_real);
+    while (ob_get_level() > 0) ob_end_flush();
+    flush();
+
+    // Inform meeting service to update the download counter. This comes after the file, so nobody waits for the counter if
+    // the service is slow. Content-Length tells the browser that the file is complete.
+
+    $API_URL = getenv("SR_MEETING_URL");
+    $API_KEY = getenv("SR_SERVICE_KEY");
+    if ($API_URL) {
+        $ch = curl_init();
+
+        curl_setopt($ch, CURLOPT_URL, $API_URL."/file/increment");
+        curl_setopt($ch, CURLOPT_POST, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $relative_path);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3); //timeout in seconds
+
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'User-Agent: SwimResults',
+            'Content-Type: text/plain',
+            'X-Swimresults-Service: '.$API_KEY
+        ]);
+
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+
+        $content = curl_exec($ch);
+    }
     die();
