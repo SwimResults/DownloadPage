@@ -1,7 +1,4 @@
-# This workflow will do a clean installation of node dependencies, cache/restore them, build the source code and run tests across different versions of node
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-nodejs
-
-name: Node.js CI
+name: Build and check
 
 on:
   push:
@@ -20,27 +17,18 @@ jobs:
 
   publish:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request'
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       
-    # Install the cosign tool except on PR
-    # https://github.com/sigstore/cosign-installer
-    - name: Install cosign
-      if: github.event_name != 'pull_request'
-      uses: sigstore/cosign-installer@v3.1.1
-      with:
-        cosign-release: 'v2.1.1'
-        
     # Workaround: https://github.com/docker/build-push-action/issues/461
     - name: Setup Docker buildx
-      uses: docker/setup-buildx-action@79abd3f86f79a9d68a23c75a09a9a85889262adf
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       
     # Login against a Docker registry except on PR
     # https://github.com/docker/login-action
     - name: Log into registry ${{ env.REGISTRY }}
       if: github.event_name != 'pull_request'
-      uses: docker/login-action@28218f9b04b4f3f62068d7b6ce6ca5b26e35336c
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ${{ env.REGISTRY }}
         username: ${{ github.actor }}
@@ -50,15 +38,33 @@ jobs:
     # https://github.com/docker/metadata-action
     - name: Extract Docker metadata
       id: meta
-      uses: docker/metadata-action@98669ae865ea3cffbcbaa878cf57c20bbf1c6c38
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
         images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+    - name: Build the image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        load: true
+        tags: test-image
+
+    - name: Check the image
+      run: |
+        docker run -d --name page -p 8080:80 test-image
+        docker exec page sh -c 'find /var/www/html -name "*.php" -exec php -l {} +' | grep -v '^No syntax errors' && exit 1
+        docker exec page sh -c 'mkdir -p /var/www/html/file_mount/test && echo hello > /var/www/html/file_mount/test/a.txt && echo "<script></script>" > /var/www/html/file_mount/test/a.html'
+        for i in $(seq 20); do curl -so /dev/null 127.0.0.1:8080/ && break; sleep 1; done
+        [ "$(curl -s 127.0.0.1:8080/test/a.txt)" = hello ]
+        curl -s -D - -o /dev/null 127.0.0.1:8080/test/a.html | grep -i '^content-disposition: attachment'
+        [ "$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:8080/test/none.txt)" = 404 ]
+        [ "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is 127.0.0.1:8080/test/../../index.php)" != 200 ]
 
      # Build and push Docker image with Buildx (don't push on PR)
     # https://github.com/docker/build-push-action
     - name: Build and push Docker image
       id: build-and-push
-      uses: docker/build-push-action@ac9327eae2b366085ac7f6a2d02df8aa8ead720a
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         push: ${{ github.event_name != 'pull_request' }}
